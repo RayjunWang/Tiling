@@ -1,0 +1,260 @@
+import Theorems.RectangleTilingsNearWallRodPadding
+
+/-! Fixed-mesh, positive enlargements of literal stationary rod footprints. -/
+
+set_option autoImplicit false
+set_option maxHeartbeats 4000000
+noncomputable section
+
+namespace ContinuousRectangleTilings
+
+private theorem extrudedBox_axisSlab_commute (R : HalfOpenLatticeBox 3) (movie : Fin 4) (time : ℤ) (height : ℕ)
+    (j : Fin 3) (lo hi : ℤ) :
+    (extrudedBox movie time height R).axisSlab (movie.succAbove j) lo hi =
+      extrudedBox movie time height (R.axisSlab j lo hi) := by
+  apply HalfOpenLatticeBox.ext <;> funext k
+  all_goals
+    obtain rfl | ⟨q, rfl⟩ := Fin.eq_self_or_eq_succAbove movie k
+    · simp only [HalfOpenLatticeBox.axisSlab, Function.update_of_ne (Fin.succAbove_ne k j).symm,
+        extrudedBox_normal_lower, extrudedBox_normal_upper]
+    · by_cases h : q = j
+      · subst q
+        simp only [HalfOpenLatticeBox.axisSlab, Function.update_self, extrudedBox_transverse_lower, extrudedBox_transverse_upper]
+      · have hj : movie.succAbove q ≠ movie.succAbove j := fun he => h (Fin.succAbove_right_injective he)
+        simp only [HalfOpenLatticeBox.axisSlab, Function.update_of_ne h, Function.update_of_ne hj,
+          extrudedBox_transverse_lower, extrudedBox_transverse_upper]
+
+private theorem extruded_axisSlab_positive_rodPadding {P : Finset (Box 4)} (M : ℕ+) (C : ℕ)
+    (fill : ∀ (B : HalfOpenLatticeBox 4), (∀ j, (C : ℤ) ≤ B.upper j - B.lower j) →
+      (∃ i j : Fin 4, i ≠ j ∧ (M : ℤ) ∣ B.upper i - B.lower i ∧ (M : ℤ) ∣ B.upper j - B.lower j) →
+      FiniteRegionTiling P B.finsetCells)
+    (R : HalfOpenLatticeBox 3) (movie : Fin 4) (time : ℤ) (height : ℕ)
+    (j helper : Fin 3) (lo hi : ℤ) (hne : helper ≠ j)
+    (hR : R.lower j ≤ R.upper j) (hLo : lo ≤ R.lower j) (hHi : R.upper j ≤ hi)
+    (hL : lo = R.lower j ∨ (C : ℤ) ≤ R.lower j - lo)
+    (hU : hi = R.upper j ∨ (C : ℤ) ≤ hi - R.upper j)
+    (hWidth : ∀ k ≠ j, (C : ℤ) ≤ R.upper k - R.lower k)
+    (hHeight : C ≤ height) (hMovie : (M : ℕ) ∣ height) (hHelper : (M : ℤ) ∣ R.upper helper - R.lower helper) :
+    FiniteRegionTiling P (extrudedRegion movie time height ((R.axisSlab j lo hi).finsetCells \ R.finsetCells)) := by
+  let B := extrudedBox movie time height R
+  let J := movie.succAbove j
+  have hLower (k : Fin 3) : B.lower (movie.succAbove k) = R.lower k := extrudedBox_transverse_lower _ _ _ _ _
+  have hUpper (k : Fin 3) : B.upper (movie.succAbove k) = R.upper k := extrudedBox_transverse_upper _ _ _ _ _
+  have hFat (k : Fin 4) (hk : k ≠ J) : (C : ℤ) ≤ B.upper k - B.lower k := by
+    obtain rfl | ⟨l, rfl⟩ := Fin.eq_self_or_eq_succAbove movie k
+    · simpa only [B, extrudedBox_normal_lower, extrudedBox_normal_upper, add_sub_cancel_left]
+        using (Int.ofNat_le.mpr hHeight)
+    · rw [hLower, hUpper]
+      exact hWidth l (fun he => hk (congrArg movie.succAbove he))
+  have hPeriod : ∃ p q : Fin 4, p ≠ q ∧ p ≠ J ∧ q ≠ J ∧
+      (M : ℤ) ∣ B.upper p - B.lower p ∧ (M : ℤ) ∣ B.upper q - B.lower q := by
+    refine ⟨movie, movie.succAbove helper, (Fin.succAbove_ne _ _).symm, (Fin.succAbove_ne _ _).symm,
+      fun he => hne (Fin.succAbove_right_injective he), ?_, ?_⟩
+    · simpa only [B, extrudedBox_normal_lower, extrudedBox_normal_upper, add_sub_cancel_left]
+        using (Int.natCast_dvd_natCast.mpr hMovie)
+    · rwa [hLower, hUpper]
+  have hh := axisSlab_positive_padding_four M C fill B J lo hi
+    (by rwa [show J = movie.succAbove j from rfl, hLower, hUpper])
+    (by rwa [show J = movie.succAbove j from rfl, hLower])
+    (by rwa [show J = movie.succAbove j from rfl, hUpper])
+    (by rwa [show J = movie.succAbove j from rfl, hLower])
+    (by rwa [show J = movie.succAbove j from rfl, hUpper]) hFat hPeriod
+  rwa [extrudedRegion_sdiff_set, extrudedRegion_box, extrudedRegion_box, ← extrudedBox_axisSlab_commute]
+
+private theorem extruded_rodPadding_union {P : Finset (Box 4)} (movie : Fin 4) (time : ℤ) (height : ℕ)
+    {U V W : Finset (Site 3)} (hUV : U ⊆ V) (hVW : V ⊆ W)
+    (hA : FiniteRegionTiling P (extrudedRegion movie time height (V \ U)))
+    (hB : FiniteRegionTiling P (extrudedRegion movie time height (W \ V))) :
+    FiniteRegionTiling P (extrudedRegion movie time height (W \ U)) := by
+  classical
+  have hDisj : Disjoint (V \ U) (W \ V) := Finset.disjoint_left.mpr fun _ hv hw =>
+    (Finset.mem_sdiff.mp hw).2 (Finset.mem_sdiff.mp hv).1
+  have hCov : (V \ U) ∪ (W \ V) = W \ U := by
+    ext x
+    simp only [Finset.mem_union, Finset.mem_sdiff]
+    by_cases hx : x ∈ V
+    · simp only [hx, true_and, not_true_eq_false, and_false, or_false]
+      exact ⟨fun h => ⟨hVW hx, h⟩, And.right⟩
+    · have hu : x ∉ U := fun h => hx (hUV h)
+      simp [hx, hu]
+  have h := hA.union hB (extrudedRegion_disjoint movie time height hDisj)
+  have hAppend : extrudedRegion movie time height (V \ U) ∪ extrudedRegion movie time height (W \ V) =
+      extrudedRegion movie time height ((V \ U) ∪ (W \ V)) := by
+    ext x
+    simp only [Finset.mem_union, mem_extrudedRegion]
+    tauto
+  rwa [hAppend, hCov] at h
+
+/-- Positive fixed-mesh enlargement with genuine near-wall absorption. The
+short helper has late room on both sides; every other lateral side needs only
+the fixed filling cutoff and one late-far endpoint. Original cells are kept. -/
+theorem TwoAxisCondition.exists_absorbingMeshStationaryRod_four {P : Finset (Box 4)}
+    (hP : TwoAxisCondition P) (M : ℕ+) (hM : ∀ R ∈ P, ∀ j, (R j : ℕ) ∣ (M : ℕ)) :
+    ∃ C : ℕ, 0 < C ∧ ∀ (mesh : ℕ), 0 < mesh → (M : ℕ) ∣ mesh →
+    ∀ (A R : HalfOpenLatticeBox 3) (movie : Fin 4) (own target helper : Fin 3)
+      (gridPhase : Site 3) (time : ℤ) (height : ℕ) (start finish phase : ℤ),
+    helper ≠ own → helper ≠ target →
+    R.IsNestedIn A → (∀ j, (C : ℤ) ≤ R.upper j - R.lower j) →
+    (M : ℤ) ∣ R.upper own - R.lower own → C ≤ height → (M : ℕ) ∣ height →
+    (∀ j ≠ target,
+      (R.lower j = A.lower j ∨ (C : ℤ) ≤ R.lower j - A.lower j) ∧
+      (R.upper j = A.upper j ∨ (C : ℤ) ≤ A.upper j - R.upper j)) →
+    (((C + 3 * mesh : ℕ) : ℤ) ≤ R.lower helper - A.lower helper ∧
+      ((C + 3 * mesh : ℕ) : ℤ) ≤ A.upper helper - R.upper helper) →
+    (∀ j ≠ target, ((C + 3 * mesh : ℕ) : ℤ) ≤ R.lower j - A.lower j ∨
+      ((C + 3 * mesh : ℕ) : ℤ) ≤ A.upper j - R.upper j) →
+    A.lower helper < R.lower helper → R.upper helper < A.upper helper →
+    A.lower target ≤ start → finish ≤ A.upper target → start ≤ finish →
+    start ≡ phase [ZMOD (M : ℤ)] → finish ≡ phase [ZMOD (M : ℤ)] →
+    R.lower target < finish → start < R.upper target →
+    (R.lower target ≤ start ∨ ((C + (M : ℕ) : ℕ) : ℤ) ≤ R.lower target - start) →
+    (finish ≤ R.upper target ∨ ((C + (M : ℕ) : ℕ) : ℤ) ≤ finish - R.upper target) →
+    ∃ E : HalfOpenLatticeBox 3, R.IsNestedIn E ∧ E.IsNestedIn A ∧
+      max start (E.lower target) ≡ phase [ZMOD (M : ℤ)] ∧
+      min finish (E.upper target) ≡ phase [ZMOD (M : ℤ)] ∧
+      (E.lower target < start → E.lower target = R.lower target) ∧
+      (finish < E.upper target → E.upper target = R.upper target) ∧
+      ((M : ℤ) ∣ E.upper helper - E.lower helper) ∧
+      (∀ j ≠ target,
+        E.lower j ∈ wallTrimmedGridCuts (A.lower j) (A.upper j) (gridPhase j) mesh ∧
+        E.upper j ∈ wallTrimmedGridCuts (A.lower j) (A.upper j) (gridPhase j) mesh ∧
+        (A.lower j < E.lower j ∨ E.upper j < A.upper j)) ∧
+      (∀ j, R.lower j - E.lower j < ((C + 3 * mesh : ℕ) : ℤ) ∧
+        E.upper j - R.upper j < ((C + 3 * mesh : ℕ) : ℤ)) ∧
+      FiniteRegionTiling P (extrudedRegion movie time height (E.finsetCells \ R.finsetCells)) := by
+  obtain ⟨p, fill⟩ := exists_twoPeriodicBoxTiling_threshold_four hP M hM
+  obtain ⟨q, align⟩ := hP.exists_alignProjectedContinuingPlate_four M hM
+  let C := max 1 (max p q)
+  have hp : p ≤ C := (le_max_left _ _).trans (le_max_right _ _)
+  have hq : q ≤ C := (le_max_right _ _).trans (le_max_right _ _)
+  refine ⟨C, (by decide : 0 < (1 : ℕ)).trans_le (le_max_left _ _), ?_⟩
+  intro mesh hMesh hMeshPeriod A R movie own target helper gridPhase time height start finish phase
+    hHelperOwn hHelperTarget hRA hWidth hOwn hHeight hMovie hWall hHelperWall hFar hhLo hhUp hStart hFinish hWindow
+    hPhaseL hPhaseU hMeetL hMeetU hGapL hGapU
+  have hOthers : ∀ a b : Fin 3, a ≠ b → ∃ c : Fin 3, c ≠ a ∧ c ≠ b ∧ ∀ j ≠ a, j = b ∨ j = c := by decide
+  obtain ⟨other, hOtherTarget, hOtherHelper, hCover⟩ := hOthers target helper hHelperTarget.symm
+  have hMeshM : (M : ℤ) ∣ (mesh : ℤ) := Int.natCast_dvd_natCast.mpr hMeshPeriod
+  have hMeshSize : (M : ℕ) ≤ mesh := Nat.le_of_dvd hMesh hMeshPeriod
+  have hPad : p ≤ C + mesh := hp.trans (Nat.le_add_right _ _)
+  have hMargins :
+      (R.lower helper = A.lower helper ∨ ((C + mesh + 2 * mesh : ℕ) : ℤ) ≤ R.lower helper - A.lower helper) ∧
+      (R.upper helper = A.upper helper ∨ ((C + mesh + 2 * mesh : ℕ) : ℤ) ≤ A.upper helper - R.upper helper) := by
+    exact ⟨Or.inr (by simpa only [show C + mesh + 2 * mesh = C + 3 * mesh by omega] using hHelperWall.1),
+      Or.inr (by simpa only [show C + mesh + 2 * mesh = C + 3 * mesh by omega] using hHelperWall.2)⟩
+  obtain ⟨l₁, u₁, hR₁, hA₁, hLower₁, hUpper₁, hGrowthL₁, hGrowthU₁, hPhaseL₁, hPhaseU₁⟩ :=
+    exists_fixedMeshRod_axisPadding A R helper (gridPhase helper) mesh (C + mesh) hMesh hRA
+      hMargins.1 hMargins.2
+  let R₁ := R.axisSlab helper l₁ u₁
+  have hSame₁ (j : Fin 3) (hj : j ≠ helper) : R₁.lower j = R.lower j ∧ R₁.upper j = R.upper j := by
+    simp only [R₁, HalfOpenLatticeBox.axisSlab, Function.update_of_ne hj, and_self]
+  have hEnds₁ : R₁.lower helper = l₁ ∧ R₁.upper helper = u₁ := by
+    simp only [R₁, HalfOpenLatticeBox.axisSlab, Function.update_self, and_self]
+  have hPeriod₁ : (M : ℤ) ∣ R₁.upper helper - R₁.lower helper := by
+    have hl : l₁ ≡ gridPhase helper [ZMOD (mesh : ℤ)] := by
+      have h := hPhaseL₁
+      rw [if_neg hhLo.ne'] at h
+      exact h.1
+    have hu : u₁ ≡ gridPhase helper [ZMOD (mesh : ℤ)] := by
+      have h := hPhaseU₁
+      rw [if_neg hhUp.ne] at h
+      exact h.1
+    rw [hEnds₁.1, hEnds₁.2]
+    exact ((hl.trans hu.symm).of_dvd hMeshM).dvd
+  have hPositive₁ : FiniteRegionTiling P (extrudedRegion movie time height (R₁.finsetCells \ R.finsetCells)) := by
+    apply extruded_axisSlab_positive_rodPadding M p fill R movie time height helper own l₁ u₁ hHelperOwn.symm
+      (hRA helper).2.1 (hEnds₁.1 ▸ (hR₁ helper).1) (hEnds₁.2 ▸ (hR₁ helper).2.2)
+      (hLower₁.imp id fun h => (Int.ofNat_le.mpr hPad).trans h)
+      (hUpper₁.imp id fun h => (Int.ofNat_le.mpr hPad).trans h)
+      (fun j _ => (Int.ofNat_le.mpr hp).trans (hWidth j)) (hp.trans hHeight) hMovie hOwn
+  obtain ⟨l₂, u₂, hR₂, hA₂, hLower₂, hUpper₂, hGrowthL₂, hGrowthU₂, hGridL₂, hGridU₂, hNonspan₂⟩ :=
+    exists_nearWallRod_axisPadding A R₁ other (gridPhase other) mesh C hMesh hA₁
+      (by simpa only [(hSame₁ other hOtherHelper).1] using (hWall other hOtherTarget).1)
+      (by simpa only [(hSame₁ other hOtherHelper).2] using (hWall other hOtherTarget).2)
+      (by simpa only [(hSame₁ other hOtherHelper).1, (hSame₁ other hOtherHelper).2] using hFar other hOtherTarget)
+  let R₂ := R₁.axisSlab other l₂ u₂
+  have hSame₂ (j : Fin 3) (hj : j ≠ other) : R₂.lower j = R₁.lower j ∧ R₂.upper j = R₁.upper j := by
+    simp only [R₂, HalfOpenLatticeBox.axisSlab, Function.update_of_ne hj, and_self]
+  have hEnds₂ : R₂.lower other = l₂ ∧ R₂.upper other = u₂ := by
+    simp only [R₂, HalfOpenLatticeBox.axisSlab, Function.update_self, and_self]
+  have hPeriod₂ : (M : ℤ) ∣ R₂.upper helper - R₂.lower helper := by
+    simpa only [(hSame₂ helper hOtherHelper.symm).1, (hSame₂ helper hOtherHelper.symm).2] using hPeriod₁
+  have hPositive₂ : FiniteRegionTiling P (extrudedRegion movie time height (R₂.finsetCells \ R₁.finsetCells)) := by
+    apply extruded_axisSlab_positive_rodPadding M p fill R₁ movie time height other helper l₂ u₂ hOtherHelper.symm
+      (hA₁ other).2.1 (hEnds₂.1 ▸ (hR₂ other).1) (hEnds₂.2 ▸ (hR₂ other).2.2)
+      (hLower₂.imp id fun h => (Int.ofNat_le.mpr hp).trans h)
+      (hUpper₂.imp id fun h => (Int.ofNat_le.mpr hp).trans h) _ (hp.trans hHeight) hMovie hPeriod₁
+    intro j _
+    have h := hR₁ j
+    change R₁.lower j ≤ R.lower j ∧ R.lower j ≤ R.upper j ∧ R.upper j ≤ R₁.upper j at h
+    have hy := hWidth j
+    have hP := Int.ofNat_le.mpr hp
+    change R₁.upper j - R₁.lower j ≥ (p : ℤ)
+    omega
+  have hTarget : R₂.lower target = R.lower target ∧ R₂.upper target = R.upper target :=
+    ⟨(hSame₂ target hOtherTarget.symm).1.trans (hSame₁ target hHelperTarget.symm).1,
+      (hSame₂ target hOtherTarget.symm).2.trans (hSame₁ target hHelperTarget.symm).2⟩
+  have hWidth₂ (j : Fin 3) (_ : j ≠ target) : (q : ℤ) ≤ R₂.upper j - R₂.lower j := by
+    have h₁ := hR₁ j
+    have h₂ := hR₂ j
+    change R₁.lower j ≤ R.lower j ∧ R.lower j ≤ R.upper j ∧ R.upper j ≤ R₁.upper j at h₁
+    change R₂.lower j ≤ R₁.lower j ∧ R₁.lower j ≤ R₁.upper j ∧ R₁.upper j ≤ R₂.upper j at h₂
+    have hw := hWidth j
+    have hq' := Int.ofNat_le.mpr hq
+    change R₂.upper j - R₂.lower j ≥ (q : ℤ)
+    omega
+  obtain ⟨E, hEA, hR₂E, heLo, heUp, hCapL, hCapU, hTang, hTargetGrowth, hPositive₃⟩ :=
+    align A R₂ movie target helper time height start finish phase hHelperTarget.symm hMovie (hq.trans hHeight)
+      hPeriod₂ hWidth₂ hA₂ hStart hFinish hWindow hPhaseL hPhaseU
+      (by simpa only [hTarget.1] using hMeetL) (by simpa only [hTarget.2] using hMeetU)
+      (by rw [hTarget.1]; exact hGapL.imp_right fun h => by have hq' := Int.ofNat_le.mpr hq; push_cast at h; omega)
+      (by rw [hTarget.2]; exact hGapU.imp_right fun h => by have hq' := Int.ofNat_le.mpr hq; push_cast at h; omega)
+  have hNest : R.IsNestedIn E := by
+    intro j
+    exact ⟨(hR₂E j).1.trans ((hR₂ j).1.trans (hR₁ j).1), (hRA j).2.1,
+      (hR₁ j).2.2.trans ((hR₂ j).2.2.trans (hR₂E j).2.2)⟩
+  refine ⟨E, hNest, hEA, heLo, heUp, fun h => (hCapL h).trans hTarget.1, fun h => (hCapU h).trans hTarget.2,
+    ?_, ?_, ?_, ?_⟩
+  · simpa only [(hTang helper hHelperTarget).1, (hTang helper hHelperTarget).2] using hPeriod₂
+  · intro j hj
+    rw [(hTang j hj).1, (hTang j hj).2]
+    rcases hCover j hj with h | h
+    · subst j
+      rw [(hSame₂ helper hOtherHelper.symm).1, (hSame₂ helper hOtherHelper.symm).2, hEnds₁.1, hEnds₁.2]
+      rw [if_neg hhLo.ne'] at hPhaseL₁
+      rw [if_neg hhUp.ne] at hPhaseU₁
+      have hm := Int.natCast_pos.mpr hMesh
+      have hPadMesh : (mesh : ℤ) ≤ ((C + mesh : ℕ) : ℤ) := by push_cast; omega
+      exact ⟨wallTrimmedGridCuts_mem_of_interior _ _ _ _ _ hPhaseL₁.1 hPhaseL₁.2.1
+          (hPadMesh.trans hPhaseL₁.2.2),
+        wallTrimmedGridCuts_mem_of_interior _ _ _ _ _ hPhaseU₁.1
+          (hPadMesh.trans hPhaseU₁.2.2) hPhaseU₁.2.1,
+        Or.inl (by omega)⟩
+    · subst j
+      rw [hEnds₂.1, hEnds₂.2]
+      exact ⟨hGridL₂, hGridU₂, hNonspan₂⟩
+  · intro j
+    by_cases hj : j = target
+    · subst j
+      have hg := hTargetGrowth target
+      rw [hTarget.1, hTarget.2] at hg
+      have hq' := Int.ofNat_le.mpr hq
+      have hm' := Int.ofNat_le.mpr hMeshSize
+      push_cast
+      exact ⟨by omega, by omega⟩
+    · rw [(hTang j hj).1, (hTang j hj).2]
+      rcases hCover j hj with h | h
+      · subst j
+        rw [(hSame₂ helper hOtherHelper.symm).1, (hSame₂ helper hOtherHelper.symm).2, hEnds₁.1, hEnds₁.2]
+        push_cast at hGrowthL₁ hGrowthU₁ ⊢
+        exact ⟨by omega, by omega⟩
+      · subst j
+        rw [hEnds₂.1, hEnds₂.2]
+        rw [(hSame₁ other hOtherHelper).1] at hGrowthL₂
+        rw [(hSame₁ other hOtherHelper).2] at hGrowthU₂
+        exact ⟨hGrowthL₂, hGrowthU₂⟩
+  · exact extruded_rodPadding_union movie time height
+      (hR₁.finsetCells_subset.trans hR₂.finsetCells_subset) hR₂E.finsetCells_subset
+      (extruded_rodPadding_union movie time height hR₁.finsetCells_subset hR₂.finsetCells_subset hPositive₁ hPositive₂)
+      hPositive₃
+
+end ContinuousRectangleTilings
